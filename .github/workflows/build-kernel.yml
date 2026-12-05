@@ -19,8 +19,8 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt update
-          sudo apt install -y build-essential clang bison flex libssl-dev \
-            libelf-dev bc libncurses-dev python3 git lld
+          sudo apt install -y build-essential gcc-aarch64-linux-gnu bison flex \
+            libssl-dev libelf-dev bc libncurses-dev python3 git
 
       - name: Clone kernel source
         run: |
@@ -31,12 +31,12 @@ jobs:
       - name: Configure kernel
         run: |
           cd kernel-source
-          make ARCH=arm64 LLVM=1 CC=clang ${{ github.event.inputs.defconfig }}
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- ${{ github.event.inputs.defconfig }}
 
       - name: Build kernel
         run: |
           cd kernel-source
-          make -j$(nproc) ARCH=arm64 LLVM=1 CC=clang
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 
       - name: Upload kernel image
         uses: actions/upload-artifact@v4
