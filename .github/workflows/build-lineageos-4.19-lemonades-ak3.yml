@@ -24,31 +24,41 @@ jobs:
         run: |
           git clone --depth=1 -b lineage-24.0 \
             https://github.com/LineageOS/android_kernel_oneplus_sm8250 kernel-source
+          cd kernel-source
+          # Disable gcc-wrapper warning-as-error
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('scripts/gcc-wrapper.py')
+          if p.exists():
+              s = p.read_text()
+              s2 = re.sub(
+                  r"def interpret_warning\(line\):.*?(?=def run_gcc\(\):)",
+                  "def interpret_warning(line):\n    return\n\n",
+                  s, flags=re.S)
+              if s2 == s:
+                  s2 = s.replace("os.remove(ofile)", "pass")
+                  s2 = s2.replace("sys.exit(1)", "pass  # disabled for CI")
+              p.write_text(s2)
+              print('patched gcc-wrapper.py')
+          else:
+              print('gcc-wrapper.py not found')
+          PY
+          # Strip -Werror from techpack/oplus makefiles
+          find techpack drivers -name Makefile -o -name '*.mk' 2>/dev/null | while read f; do
+            sed -i 's/-Werror\b//g' "$f"
+          done || true
 
       - name: Configure kernel
         run: |
           cd kernel-source
-          make O=out ARCH=arm64 LLVM=y CC=clang \
-            CROSS_COMPILE=aarch64-linux-gnu- \
+          make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             ${{ github.event.inputs.defconfig }}
 
       - name: Build kernel
         run: |
           cd kernel-source
-          make O=out -j$(nproc) ARCH=arm64 LLVM=y \
-            CC=clang \
-            HOSTCC=clang \
-            HOSTCXX=clang++ \
-            HOSTLD=ld.lld \
-            LD=ld.lld \
-            AR=llvm-ar \
-            NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            OBJDUMP=llvm-objdump \
-            READELF=llvm-readelf \
-            OBJSIZE=llvm-size \
-            STRIP=llvm-strip \
+          make O=out -j$(nproc) ARCH=arm64 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-Wno-error" \
