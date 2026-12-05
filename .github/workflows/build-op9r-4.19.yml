@@ -1,0 +1,36 @@
+name: Build OnePlus 9R 4.19 Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential gcc-aarch64-linux-gnu bison flex \
+            libssl-dev libelf-dev bc libncurses-dev python3 git
+
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 https://github.com/oneplus-sm8250-dev/kernel_oneplus_sm8250.git kernel-source
+          cd kernel-source
+
+      - name: Configure kernel
+        run: |
+          cd kernel-source
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- oplus-stock_defconfig
+
+      - name: Build kernel
+        run: |
+          cd kernel-source
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+
+      - name: Upload kernel image
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-image
+          path: kernel-source/arch/arm64/boot/Image
+          retention-days: 30
