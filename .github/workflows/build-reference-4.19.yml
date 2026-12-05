@@ -1,0 +1,45 @@
+name: Build OnePlus 9R Kernel (Reference)
+
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: 'Defconfig to use'
+        default: 'vendor/kona-perf_defconfig'
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential clang lld bison flex \
+            libssl-dev libelf-dev bc libncurses-dev python3 git
+
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 \
+            https://github.com/h0cheung/kernel_oneplus_sm8250 kernel-source
+          cd kernel-source
+
+      - name: Configure kernel
+        run: |
+          cd kernel-source
+          make O=out ARCH=arm64 LLVM=y CC=clang \
+            ${{ github.event.inputs.defconfig }}
+
+      - name: Build kernel
+        run: |
+          cd kernel-source
+          make O=out -j$(nproc) ARCH=arm64 LLVM=y CC=clang
+
+      - name: Upload kernel image
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-image
+          path: |
+            kernel-source/out/arch/arm64/boot/Image
+            kernel-source/out/arch/arm64/boot/Image.gz
+          retention-days: 30
