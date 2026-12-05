@@ -129,8 +129,7 @@ jobs:
           #ifndef _ONEPLUS_COMPAT_54_H
           #define _ONEPLUS_COMPAT_54_H
           #include <linux/ktime.h>
-          #include <linux/time64.h>
-          #include <linux/time.h>
+          #include <linux/time32.h>
           static inline void do_gettimeofday_compat(struct timeval *tv) {
             struct timespec64 ts;
             ktime_get_real_ts64(&ts);
@@ -143,6 +142,26 @@ jobs:
           #endif
           #endif
           HDR
+
+          # Inject compat header into oneplus source files that need it
+          python3 - <<'PY'
+          import pathlib
+          root = pathlib.Path('kernel-source/drivers/oneplus')
+          if root.exists():
+              for p in root.rglob('*.[ch]'):
+                  s = p.read_text(errors='ignore')
+                  if 'do_gettimeofday' in s or 'DRM_PANEL_BLANK_POWERDOWN_CUST' in s:
+                      if 'oneplus_compat_54.h' not in s:
+                          lines = s.splitlines(keepends=True)
+                          ins = 0
+                          for i,l in enumerate(lines[:60]):
+                              if l.startswith('#include'):
+                                  ins = i
+                                  break
+                          lines.insert(ins, '#include <linux/oneplus_compat_54.h>\n')
+                          p.write_text(''.join(lines))
+          print('compat injected')
+          PY
 
           echo "Overlay complete. This is an experimental port scaffold."
 
@@ -185,7 +204,7 @@ jobs:
             STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error -include $(pwd)/include/linux/oneplus_compat_54.h" \
+            KCFLAGS="-Wno-error" \
             HOSTCFLAGS="-Wno-error"
 
       - name: Upload kernel image
