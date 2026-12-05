@@ -16,7 +16,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt update
-          sudo apt install -y build-essential gcc-aarch64-linux-gnu bison flex \
+          apt update && apt install -y build-essential gcc-aarch64-linux-gnu bison flex \
             libssl-dev libelf-dev bc libncurses-dev python3 git python2
 
       - name: Clone kernel source
