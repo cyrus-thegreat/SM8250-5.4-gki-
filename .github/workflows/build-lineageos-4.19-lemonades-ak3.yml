@@ -1,0 +1,125 @@
+name: Build LineageOS 4.19 Lemonades (AnyKernel3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: 'Defconfig to use'
+        default: 'vendor/kona-perf_defconfig'
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update && apt-get install -y build-essential gcc-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi clang lld llvm \
+            bison flex libssl-dev libelf-dev bc libncurses-dev python3 git python2 \
+            cpio xz-utils lz4 lzop dwarves zip unzip rsync
+
+      - name: Clone LineageOS kernel source
+        run: |
+          git clone --depth=1 -b lineage-24.0 \
+            https://github.com/LineageOS/android_kernel_oneplus_sm8250 kernel-source
+
+      - name: Configure kernel
+        run: |
+          cd kernel-source
+          make O=out ARCH=arm64 LLVM=y CC=clang \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            ${{ github.event.inputs.defconfig }}
+
+      - name: Build kernel
+        run: |
+          cd kernel-source
+          make O=out -j$(nproc) ARCH=arm64 LLVM=y \
+            CC=clang \
+            HOSTCC=clang \
+            HOSTCXX=clang++ \
+            HOSTLD=ld.lld \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            READELF=llvm-readelf \
+            OBJSIZE=llvm-size \
+            STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error" \
+            HOSTCFLAGS="-Wno-error"
+
+      - name: Package AnyKernel3 zip
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 AnyKernel3
+          # Clean template
+          rm -rf AnyKernel3/.git AnyKernel3/.github
+          # Copy kernel image
+          if [ -f kernel-source/out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp kernel-source/out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          elif [ -f kernel-source/out/arch/arm64/boot/Image.gz ]; then
+            cp kernel-source/out/arch/arm64/boot/Image.gz AnyKernel3/
+          elif [ -f kernel-source/out/arch/arm64/boot/Image ]; then
+            cp kernel-source/out/arch/arm64/boot/Image AnyKernel3/
+          else
+            echo "No kernel image found!" && exit 1
+          fi
+          # Copy dtb/dtbo if present
+          find kernel-source/out/arch/arm64/boot/dts -name '*.dtb' -o -name '*.dtbo' 2>/dev/null | head -5
+          # Configure AnyKernel3 for lemonades
+          cat > AnyKernel3/anykernel.sh << 'AK3'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          properties() { '
+          kernel.string=LineageOS 4.19 SM8250 (lemonades) - AOSP A14+
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=lemonades
+          device.name2=OnePlus9R
+          device.name3=lemonades
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          '; }
+
+          block=auto
+          is_slot_device=auto
+          ramdisk_compression=auto
+          patch_vbmeta_flag=auto
+
+          . tools/ak3-core.sh
+
+          if [ -f Image.gz-dtb ]; then
+            split_boot
+            flash_boot
+          elif [ -f Image.gz ]; then
+            split_boot
+            flash_boot
+          elif [ -f Image ]; then
+            split_boot
+            flash_boot
+          else
+            ui_print "No kernel image found in zip"
+            exit 1
+          fi
+          AK3
+          cd AnyKernel3 && zip -r9 ../lemonades-4.19-aosp-ak3.zip * && cd ..
+
+      - name: Upload AnyKernel3 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: lemonades-4.19-aosp-anykernel3
+          path: |
+            lemonades-4.19-aosp-ak3.zip
+            kernel-source/out/arch/arm64/boot/Image*
+          retention-days: 30
