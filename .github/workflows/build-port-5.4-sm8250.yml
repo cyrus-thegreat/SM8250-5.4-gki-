@@ -107,6 +107,13 @@ jobs:
             sed -i 's/-Werror\b//g' "$f"
           done || true
 
+          # 4.19 -> 5.4 API compat fixes (experimental, best-effort)
+          # access_ok lost the type arg in 5.4
+          find kernel-source/drivers/oneplus -name '*.c' -o -name '*.h' | while read f; do
+            sed -i 's/access_ok(VERIFY_READ, *\([^,]*\), *\([^)]*\))/access_ok(\1, \2)/g' "$f"
+            sed -i 's/access_ok(VERIFY_WRITE, *\([^,]*\), *\([^)]*\))/access_ok(\1, \2)/g' "$f"
+          done || true
+
           echo "Overlay complete. This is an experimental port scaffold."
 
       - name: Configure kernel
@@ -117,6 +124,14 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             ${{ github.event.inputs.defconfig }}
           # Resolve 4.19->5.4 config differences non-interactively
+          yes "" | make O=out ARCH=arm64 LLVM=y CC=clang \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            olddefconfig || true
+          # Disable known-nonessential 4.19 vendor drivers that break on 5.4 APIs (for initial bring-up)
+          for cfg in CONFIG_FINGERPRINT_GOODIX CONFIG_FINGERPRINT_DETECT CONFIG_INPUT_FINGERPRINT; do
+            ./scripts/config --file out/.config --disable "$cfg" || true
+          done
           yes "" | make O=out ARCH=arm64 LLVM=y CC=clang \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
