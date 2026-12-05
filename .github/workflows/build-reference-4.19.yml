@@ -26,17 +26,24 @@ jobs:
           cd kernel-source
           # Disable forbidden-warning-as-error wrapper (treat warnings as warnings)
           python3 - <<'PY'
-          import pathlib
+          import pathlib, re
           p = pathlib.Path('scripts/gcc-wrapper.py')
           if p.exists():
               s = p.read_text()
-              s = s.replace("sys.exit(1)", "pass  # disabled for CI")
-              p.write_text(s)
+              s2 = re.sub(
+                  r"def interpret_warning\(line\):.*?(?=def run_gcc\(\):)",
+                  "def interpret_warning(line):\n    return\n\n",
+                  s, flags=re.S)
+              if s2 == s:
+                  # fallback
+                  s2 = s.replace("os.remove(ofile)", "pass")
+                  s2 = s2.replace("sys.exit(1)", "pass  # disabled for CI")
+              p.write_text(s2)
               print('patched gcc-wrapper.py')
           else:
               print('gcc-wrapper.py not found')
           PY
-          grep -n "sys.exit(1)" scripts/gcc-wrapper.py || echo "no sys.exit(1) remains"
+          grep -n "sys.exit(1)\|os.remove(ofile)" scripts/gcc-wrapper.py || echo "wrapper neutralized"
 
       - name: Configure kernel
         run: |
