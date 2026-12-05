@@ -85,6 +85,23 @@ jobs:
             if ! grep -q "drivers/oneplus/Kconfig" kernel-source/drivers/Kconfig; then
               echo 'source "drivers/oneplus/Kconfig"' >> kernel-source/drivers/Kconfig
             fi
+            # Add oneplus include path to main Makefile (needed by oneplus drivers)
+            if ! grep -q "drivers/oneplus/include" kernel-source/Makefile; then
+              python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('kernel-source/Makefile')
+          s = p.read_text()
+          needle = 'LINUXINCLUDE\t:='
+          if needle not in s:
+              needle = 'LINUXINCLUDE :='
+          if needle in s:
+              s = s.replace(needle, needle + ' \\\n\t\t-I$(srctree)/drivers/oneplus/include', 1)
+              p.write_text(s)
+              print('patched Makefile include path')
+          else:
+              print('LINUXINCLUDE pattern not found')
+          PY
+            fi
           fi
 
           # Strip -Werror from vendor/techpack makefiles
