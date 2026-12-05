@@ -1,0 +1,48 @@
+name: Build ACK 5.4 Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Kernel branch'
+        default: 'android12-5.4'
+        required: true
+      defconfig:
+        description: 'Defconfig to use'
+        default: 'gki_defconfig'
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential clang bison flex libssl-dev \
+            libelf-dev bc libncurses-dev python3 git
+
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 -b ${{ github.event.inputs.branch }} \
+            https://android.googlesource.com/kernel/common kernel-source
+          cd kernel-source
+
+      - name: Configure kernel
+        run: |
+          cd kernel-source
+          make ARCH=arm64 CC=clang ${{ github.event.inputs.defconfig }}
+
+      - name: Build kernel
+        run: |
+          cd kernel-source
+          make -j$(nproc) ARCH=arm64 CC=clang
+
+      - name: Upload kernel image
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-image
+          path: |
+            kernel-source/arch/arm64/boot/Image
+            kernel-source/arch/arm64/boot/Image.lz4
+          retention-days: 30
