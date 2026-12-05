@@ -10,16 +10,13 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-20.04
     steps:
       - name: Install dependencies
         run: |
           sudo apt update
-          sudo apt update && sudo apt install -y software-properties-common && \
-          sudo add-apt-repository -y ppa:deadsnakes/ppa && \
-          sudo apt update && sudo apt install -y python2.7 && \
-          sudo ln -sf /usr/bin/python2.7 /usr/bin/python2 || \
-          echo "Python2 install failed, will try alternative"
+          sudo apt install -y build-essential gcc-aarch64-linux-gnu bison flex \
+            libssl-dev libelf-dev bc libncurses-dev python3 git python2
 
       - name: Clone kernel source
         run: |
