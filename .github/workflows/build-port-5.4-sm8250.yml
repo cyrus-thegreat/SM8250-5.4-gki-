@@ -107,12 +107,42 @@ jobs:
             sed -i 's/-Werror\b//g' "$f"
           done || true
 
+          # Copy missing OnePlus/qcom headers referenced by 4.19 drivers
+          mkdir -p kernel-source/include/linux/oem
+          cp -a reference-4.19/include/linux/oem/* kernel-source/include/linux/oem/ 2>/dev/null || true
+          cp -a reference-4.19/include/linux/input/qpnp-power-on.h kernel-source/include/linux/input/ 2>/dev/null || true
+          cp -a reference-4.19/include/dt-bindings/input/qcom,qpnp-power-on.h kernel-source/include/dt-bindings/input/ 2>/dev/null || true
+          # project_info and other common oneplus headers
+          for f in project_info.h boot_mode.h oem_force_dump.h; do
+            find reference-4.19/include -name "$f" -exec cp -n {} kernel-source/{} \; 2>/dev/null || true
+          done
+
           # 4.19 -> 5.4 API compat fixes (experimental, best-effort)
           # access_ok lost the type arg in 5.4
           find kernel-source/drivers/oneplus -name '*.c' -o -name '*.h' | while read f; do
             sed -i 's/access_ok(VERIFY_READ, *\([^,]*\), *\([^)]*\))/access_ok(\1, \2)/g' "$f"
             sed -i 's/access_ok(VERIFY_WRITE, *\([^,]*\), *\([^)]*\))/access_ok(\1, \2)/g' "$f"
           done || true
+
+          # Compat shim header for common 4.19->5.4 API changes
+          cat > kernel-source/include/linux/oneplus_compat_54.h << 'HDR'
+          #ifndef _ONEPLUS_COMPAT_54_H
+          #define _ONEPLUS_COMPAT_54_H
+          #include <linux/ktime.h>
+          #include <linux/time64.h>
+          #include <linux/time.h>
+          static inline void do_gettimeofday_compat(struct timeval *tv) {
+            struct timespec64 ts;
+            ktime_get_real_ts64(&ts);
+            tv->tv_sec = ts.tv_sec;
+            tv->tv_usec = ts.tv_nsec / 1000;
+          }
+          #define do_gettimeofday(tv) do_gettimeofday_compat(tv)
+          #ifndef DRM_PANEL_BLANK_POWERDOWN_CUST
+          #define DRM_PANEL_BLANK_POWERDOWN_CUST 4
+          #endif
+          #endif
+          HDR
 
           echo "Overlay complete. This is an experimental port scaffold."
 
@@ -155,7 +185,7 @@ jobs:
             STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error" \
+            KCFLAGS="-Wno-error -include $(pwd)/include/linux/oneplus_compat_54.h" \
             HOSTCFLAGS="-Wno-error"
 
       - name: Upload kernel image
