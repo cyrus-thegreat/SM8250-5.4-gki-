@@ -88,14 +88,12 @@ jobs:
             # Add oneplus include path to main Makefile (needed by oneplus drivers)
             if ! grep -q "drivers/oneplus/include" kernel-source/Makefile; then
               python3 - <<'PY'
-          import pathlib
+          import pathlib, re
           p = pathlib.Path('kernel-source/Makefile')
           s = p.read_text()
-          needle = 'LINUXINCLUDE\t:='
-          if needle not in s:
-              needle = 'LINUXINCLUDE :='
-          if needle in s:
-              s = s.replace(needle, needle + ' \\\n\t\t-I$(srctree)/drivers/oneplus/include', 1)
+          m = re.search(r'^LINUXINCLUDE\s*:=', s, re.M)
+          if m:
+              s = s[:m.end()] + ' \\\n\t\t-I$(srctree)/drivers/oneplus/include' + s[m.end():]
               p.write_text(s)
               print('patched Makefile include path')
           else:
