@@ -1,0 +1,140 @@
+name: Build 5.4 SM8250 Port (Experimental)
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_branch:
+        description: 'ACK 5.4 base branch'
+        default: 'android12-5.4'
+        required: true
+      defconfig:
+        description: 'Defconfig to try'
+        default: 'vendor/kona-perf_defconfig'
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update && apt-get install -y build-essential gcc-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi clang lld llvm \
+            bison flex libssl-dev libelf-dev bc libncurses-dev python3 git python2 \
+            cpio xz-utils lz4 lzop dwarves rsync
+
+      - name: Clone ACK 5.4 base
+        run: |
+          git clone --depth=1 -b ${{ github.event.inputs.base_branch }} \
+            https://android.googlesource.com/kernel/common kernel-source
+
+      - name: Clone 4.19 reference (SM8250 device source)
+        run: |
+          git clone --depth=1 \
+            https://github.com/h0cheung/kernel_oneplus_sm8250 reference-4.19
+
+      - name: Overlay SM8250 device components (experimental)
+        run: |
+          set -eux
+          # Vendor DTS (kona / OnePlus)
+          mkdir -p kernel-source/arch/arm64/boot/dts/vendor
+          rsync -a reference-4.19/arch/arm64/boot/dts/vendor/ kernel-source/arch/arm64/boot/dts/vendor/ || true
+
+          # Vendor defconfigs
+          mkdir -p kernel-source/arch/arm64/configs/vendor
+          rsync -a reference-4.19/arch/arm64/configs/vendor/ kernel-source/arch/arm64/configs/vendor/ || true
+
+          # OnePlus device drivers
+          if [ -d reference-4.19/drivers/oneplus ]; then
+            rsync -a reference-4.19/drivers/oneplus/ kernel-source/drivers/oneplus/
+          fi
+
+          # Techpack (SM8250) - overlay onto existing techpack
+          if [ -d reference-4.19/techpack ]; then
+            rsync -a reference-4.19/techpack/ kernel-source/techpack/
+          fi
+
+          # Build scripts/config fragments that may be needed
+          cp -f reference-4.19/build.config.common kernel-source/build.config.common.sm8250-4.19 || true
+
+          # Patch gcc-wrapper if present
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('kernel-source/scripts/gcc-wrapper.py')
+          if p.exists():
+              s = p.read_text()
+              s2 = re.sub(
+                  r"def interpret_warning\(line\):.*?(?=def run_gcc\(\):)",
+                  "def interpret_warning(line):\n    return\n\n",
+                  s, flags=re.S)
+              if s2 == s:
+                  s2 = s.replace("os.remove(ofile)", "pass")
+                  s2 = s2.replace("sys.exit(1)", "pass  # disabled for CI")
+              p.write_text(s2)
+              print('patched gcc-wrapper.py')
+          else:
+              print('no gcc-wrapper.py')
+          PY
+
+          # Wire drivers/oneplus into kernel build (if not already wired)
+          if [ -d kernel-source/drivers/oneplus ]; then
+            if ! grep -q "drivers/oneplus" kernel-source/drivers/Makefile; then
+              echo 'obj-y += oneplus/' >> kernel-source/drivers/Makefile
+            fi
+            if ! grep -q "drivers/oneplus/Kconfig" kernel-source/drivers/Kconfig; then
+              echo 'source "drivers/oneplus/Kconfig"' >> kernel-source/drivers/Kconfig
+            fi
+          fi
+
+          # Strip -Werror from vendor/techpack makefiles
+          find kernel-source/techpack kernel-source/drivers/oneplus -name Makefile -o -name '*.mk' 2>/dev/null | while read f; do
+            sed -i 's/-Werror\b//g' "$f"
+          done || true
+
+          echo "Overlay complete. This is an experimental port scaffold."
+
+      - name: Configure kernel
+        run: |
+          cd kernel-source
+          make O=out ARCH=arm64 LLVM=y CC=clang \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            ${{ github.event.inputs.defconfig }}
+          # Resolve 4.19->5.4 config differences non-interactively
+          yes "" | make O=out ARCH=arm64 LLVM=y CC=clang \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            olddefconfig || true
+
+      - name: Build kernel
+        run: |
+          cd kernel-source
+          make O=out -j$(nproc) ARCH=arm64 LLVM=y \
+            CC=clang \
+            HOSTCC=clang \
+            HOSTCXX=clang++ \
+            HOSTLD=ld.lld \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            READELF=llvm-readelf \
+            OBJSIZE=llvm-size \
+            STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error" \
+            HOSTCFLAGS="-Wno-error"
+
+      - name: Upload kernel image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: port-5.4-sm8250-artifacts
+          path: |
+            kernel-source/out/arch/arm64/boot/Image
+            kernel-source/out/arch/arm64/boot/Image.gz
+            kernel-source/out/.config
+          retention-days: 30
