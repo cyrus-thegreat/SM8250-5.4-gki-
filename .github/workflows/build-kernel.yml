@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt update
           sudo apt install -y build-essential clang bison flex libssl-dev \
-            libelf-dev bc libncurses-dev python3 git
+            libelf-dev bc libncurses-dev python3 git lld
 
       - name: Clone kernel source
         run: |
