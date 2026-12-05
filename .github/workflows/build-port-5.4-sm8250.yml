@@ -29,10 +29,10 @@ jobs:
           git clone --depth=1 -b ${{ github.event.inputs.base_branch }} \
             https://android.googlesource.com/kernel/common kernel-source
 
-      - name: Clone 4.19 reference (SM8250 device source)
+      - name: Clone 4.19 reference (SM8250 device source, LineageOS)
         run: |
-          git clone --depth=1 \
-            https://github.com/h0cheung/kernel_oneplus_sm8250 reference-4.19
+          git clone --depth=1 -b lineage-24.0 \
+            https://github.com/LineageOS/android_kernel_oneplus_sm8250 reference-4.19
 
       - name: Overlay SM8250 device components (experimental)
         run: |
@@ -105,6 +105,15 @@ jobs:
           # Strip -Werror from vendor/techpack makefiles
           find kernel-source/techpack kernel-source/drivers/oneplus -name Makefile -o -name '*.mk' 2>/dev/null | while read f; do
             sed -i 's/-Werror\b//g' "$f"
+          done || true
+
+          # Temporarily disable non-boot-critical oneplus drivers with heavy 4.19 API deps
+          # (keep touchscreen/core stubs; disable power/charging/fingerprint extras for bring-up)
+          for d in drivers/oneplus/power/supply/qcom drivers/oneplus/power/oplus_chg; do
+            if [ -d "kernel-source/$d" ]; then
+              echo 'obj- := #' > "kernel-source/$d/Makefile"
+              echo "# disabled for 5.4 bring-up" >> "kernel-source/$d/Makefile"
+            fi
           done || true
 
           # Copy missing OnePlus/qcom headers referenced by 4.19 drivers
