@@ -43,7 +43,11 @@ jobs:
           else:
               print('gcc-wrapper.py not found')
           PY
-          grep -n "sys.exit(1)\|os.remove(ofile)" scripts/gcc-wrapper.py || echo "wrapper neutralized"
+          # Disable -Werror in vendor/techpack code (newer GCC is stricter)
+          find techpack drivers/oneplus -name Makefile -o -name '*.mk' 2>/dev/null | while read f; do
+            sed -i 's/-Werror\b//g' "$f"
+          done
+          echo "stripped -Werror from techpack/oneplus makefiles"
 
       - name: Configure kernel
         run: |
@@ -54,7 +58,9 @@ jobs:
       - name: Build kernel
         run: |
           cd kernel-source
-          make O=out -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          make O=out -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            KCFLAGS="-Wno-error" \
+            HOSTCFLAGS="-Wno-error"
 
       - name: Upload kernel image
         uses: actions/upload-artifact@v4
